@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Photon — a path tracer in your browser</title>
+<meta name="description" content="A CPU path tracer written from scratch in JavaScript. Real glass, metal and soft shadows, rendered live in your browser tab." />
+<meta name="color-scheme" content="dark light" />
+<style>
+  :root {
+    --bg: #08080c; --panel: #101018; --line: #23232e; --text: #ececf4; --muted: #8b8ba0;
+    --accent: #8b7bff; --accent2: #4fd1c5;
+  }
+  html[data-theme="light"] {
+    --bg: #f4f4f8; --panel: #ffffff; --line: #e2e2ea; --text: #15151d; --muted: #66667c; --accent: #5b47ec;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background-image: radial-gradient(900px 500px at 15% -10%, rgba(139,123,255,.16), transparent 70%),
+                      radial-gradient(700px 450px at 95% 0%, rgba(79,209,197,.10), transparent 70%);
+    background-repeat: no-repeat;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 20px 80px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 9px; }
+  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); display: block; }
+  .brand span { color: var(--muted); font-weight: 500; font-size: 13px; letter-spacing: 0; }
+  .chipbtn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .chipbtn:hover { color: var(--text); border-color: var(--accent); }
+  h1 { font-size: clamp(28px, 5vw, 42px); letter-spacing: -0.03em; line-height: 1.1; margin-top: 34px; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); margin-top: 13px; font-size: 15.5px; max-width: 62ch; line-height: 1.6; }
+  .stage { margin-top: 26px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #000; position: relative; }
+  canvas { display: block; width: 100%; height: auto; image-rendering: auto; }
+  .overlay { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 8px; align-items: center; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #d8d8e6; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 5px 12px; backdrop-filter: blur(6px); }
+  .overlay b { color: #fff; font-weight: 600; }
+  .bar { height: 3px; background: var(--line); }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .12s linear; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
+  .btn { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #08080c; font-weight: 600; }
+  select { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; font-family: inherit; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 34px; }
+  @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: var(--panel); }
+  .card h3 { font-size: 14px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .card p { margin-top: 10px; font-size: 14.5px; color: var(--text); line-height: 1.6; }
+  .card p + p { margin-top: 8px; color: var(--muted); }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: rgba(139,123,255,.12); border-radius: 5px; padding: 1px 5px; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 22px; line-height: 1.7; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <div class="brand"><i></i>Photon <span>path tracer</span></div>
+    <button class="chipbtn" id="theme" type="button">light</button>
+  </div>
+
+  <h1>Light, traced<br /><em>one ray at a time.</em></h1>
+  <p class="sub">A photo-real renderer written from scratch in JavaScript — no WebGL, no libraries, no GPU. Every pixel fires rays, bounces them off surfaces and collects whatever light comes back. Watch the noise disappear as samples pile up.</p>
+
+  <div class="stage">
+    <canvas id="canvas" width="640" height="360"></canvas>
+    <div class="overlay"><b id="stats">starting…</b></div>
+  </div>
+  <div class="bar"><i id="progress"></i></div>
+
+  <div class="controls">
+    <button class="btn primary" id="restart" type="button">Restart render</button>
+    <button class="btn" id="pause" type="button">Pause</button>
+    <select id="scene">
+      <option value="glass">Scene: glass + polished floor</option>
+      <option value="studio">Scene: coloured spheres</option>
+      <option value="dome">Scene: sphere inside a sphere</option>
+    </select>
+    <select id="size">
+      <option value="480">480 × 270 · fast</option>
+      <option value="640" selected>640 × 360 · balanced</option>
+      <option value="960">960 × 540 · sharp</option>
+    </select>
+    <button class="btn" id="save" type="button">Save PNG</button>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>What's actually happening</h3>
+      <p>For every pixel the camera shoots a ray into the scene. When it hits something, the surface either reflects, refracts or scatters the ray, and that continues until the ray escapes to the sky or runs out of bounces.</p>
+      <p>The brightness of a pixel is the average of many such rays, which is why the picture starts noisy and sharpens the longer you leave it.</p>
+    </div>
+    <div class="card">
+      <h3>The parts that matter</h3>
+      <p><code>glass</code> refracts with Snell's law and decides between refraction and reflection using Schlick's approximation of Fresnel — that's why the sphere shows an upside-down, brighter world.</p>
+      <p>Soft shadows come from sampling a random point on the light for every bounce, and shadow rays stop the light where something blocks it.</p>
+    </div>
+  </div>
+
+  <p class="note">
+    Pure JavaScript on one CPU thread — around a million rays a second on a laptop. There are 27 tests covering the maths, intersections, the light sampling, determinism and the output pipeline; they run in CI on every push. Everything here is in <code>src/raytracer.js</code>, about 350 lines.
+  </p>
+</main>
+
+<script src="src/raytracer.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var statsEl = document.getElementById('stats');
+  var progressEl = document.getElementById('progress');
+  var sceneSel = document.getElementById('scene');
+  var sizeSel = document.getElementById('size');
+  var pauseBtn = document.getElementById('pause');
+  var themeBtn = document.getElementById('theme');
+
+  var CAMS = {
+    studio: { from: [0.6, 1.45, 4.2], at: [0, 0.75, 0], fov: 46 },
+    glass: { from: [0, 1.7, 4.9], at: [0, 0.95, 0], fov: 45 },
+    dome: { from: [0, 1.35, 3.4], at: [0, 0.62, 0], fov: 50 }
+  };
+
+  var BANDS = 8;
+  var TARGET = 4000;
+  var MAX_DEPTH = 7;
+
+  var state = null;
+  var running = false;
+  var paused = false;
+  var img = null;
+  var scene = null;
+  var cam = null;
+  var pass = 0;
+  var band = 0;
+  var started = 0;
+  var seed = 1;
+  var width = 640;
+  var height = 360;
+  var rgba = null;
+  var imageData = null;
+  var lastFrame = 0;
+
+  function P() { return window.Photon; }
+
+  function setup() {
+    var name = sceneSel.value;
+    width = parseInt(sizeSel.value, 10);
+    height = Math.round(width * 9 / 16);
+    canvas.width = width;
+    canvas.height = height;
+
+    var camera = CAMS[name];
+    scene = P().scenes[name]();
+    cam = P().camera({
+      from: P().v(camera.from[0], camera.from[1], camera.from[2]),
+      at: P().v(camera.at[0], camera.at[1], camera.at[2]),
+      fov: camera.fov,
+      aspect: width / height
+    });
+
+    img = P().createImage(width, height);
+    imageData = ctx.createImageData(width, height);
+    rgba = new Uint8ClampedArray(imageData.data.length);
+    pass = 0;
+    band = 0;
+    seed = (Math.random() * 1e9) | 0;
+    started = 0;
+    paused = false;
+    pauseBtn.textContent = 'Pause';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    statsEl.textContent = 'starting…';
+    progressEl.style.width = '0%';
+    running = true;
+    tick();
+  }
+
+  function draw() {
+    var pixels = P().toRGBA(img, { exposure: 1.05 });
+    rgba.set(pixels);
+    imageData.data.set(rgba);
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  function tick() {
+    if (!running) return;
+    if (paused) { requestAnimationFrame(tick); return; }
+
+    if (!started) started = performance.now();
+    if (pass >= TARGET) { running = false; statsEl.textContent = finalStats(); return; }
+
+    P().renderBand(img, scene, cam, band, {
+      bands: BANDS,
+      pass: pass,
+      seed: seed,
+      maxDepth: MAX_DEPTH
+    });
+
+    band++;
+    if (band >= BANDS) {
+      band = 0;
+      pass++;
+      draw();
+    }
+
+    var now = performance.now();
+    if (now - lastFrame > 90) {
+      lastFrame = now;
+      progressEl.style.width = Math.min(100, (pass / TARGET) * 100) + '%';
+      statsEl.textContent = liveStats(now);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  function raysDone() {
+    return width * height * Math.max(1, pass);
+  }
+
+  function liveStats(now) {
+    var seconds = Math.max(0.001, (now - started) / 1000);
+    var rate = raysDone() / seconds;
+    return pass + ' spp · ' + seconds.toFixed(1) + 's · ' + (rate / 1e6).toFixed(1) + 'M rays/s';
+  }
+
+  function finalStats() {
+    var seconds = Math.max(0.001, (performance.now() - started) / 1000);
+    return TARGET + ' spp · done in ' + seconds.toFixed(1) + 's';
+  }
+
+  document.getElementById('restart').addEventListener('click', setup);
+  document.getElementById('save').addEventListener('click', function () {
+    var link = document.createElement('a');
+    link.download = sceneSel.value + '-' + pass + 'spp.png';
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  });
+  pauseBtn.addEventListener('click', function () {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  });
+  sceneSel.addEventListener('change', setup);
+  sizeSel.addEventListener('change', setup);
+
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    themeBtn.textContent = t === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('photon-theme', t); } catch (e) {}
+  }
+  themeBtn.addEventListener('click', function () {
+    setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  });
+  try {
+    var saved = localStorage.getItem('photon-theme');
+    if (saved) setTheme(saved);
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
+  } catch (e) {}
+
+  setup();
+})();
+</script>
+</body>
+</html>
